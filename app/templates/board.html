@@ -1,0 +1,9 @@
+{% extends "base.html" %}{% block body %}
+<h1>{{ deal.name }}</h1><p class="sub">{{ [deal.asset_type, deal.location, deal.market, deal.capital_type, deal.build_type]|select|join(" · ") or "No deal details set" }}{% if deal.check_size is not none %} · ${{ "%g"|format(deal.check_size) }}MM{% endif %}</p>
+{% set step = "board" %}{% include "_steps.html" %}
+{% if not deal.firms %}<div class="card muted">No companies on this deal yet. <a href="/deals/{{ deal.id }}/select">Pick companies</a>.</div>{% else %}
+<div class="board">{% for key, label in STATUSES %}<div class="col"><h3><span>{{ label }}</span><span class="muted">{{ columns[key]|length }}</span></h3>
+{% for f in columns[key] %}<div class="firm"><strong>{{ f.company.name }}</strong><div class="muted">{{ f.contact.name if f.contact else "No contact" }}</div>
+<form method="post" action="/deals/{{ deal.id }}/firms/{{ f.id }}/status"><select name="status" aria-label="Status for {{ f.company.name }}" onchange="this.form.submit()">
+{% for k, l in STATUSES %}<option value="{{ k }}" {{ "selected" if k == f.status }}>{{ l }}</option>{% endfor %}</select></form></div>{% endfor %}</div>{% endfor %}</div>{% endif %}
+{% endblock %}

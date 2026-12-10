@@ -1,0 +1,21 @@
+{% extends "base.html" %}{% block body %}
+<h1>{{ deal.name }}</h1><p class="sub">Check who gets the first email at each firm before anything sends.</p>
+{% set step = "review" %}{% include "_steps.html" %}
+{% if not rows %}<div class="card muted">No companies on this deal yet. <a href="/deals/{{ deal.id }}/select">Pick companies</a>.</div>{% else %}
+<div class="card row" style="justify-content:space-between;margin-bottom:16px"><span><strong>{{ ready }}</strong> of {{ rows|length }} firms are ready with no flags.</span>
+<button disabled title="Sending is added in the next build stage">Launch campaign</button></div>
+<div class="tablewrap"><table><tr><th>Company</th><th>First email goes to</th><th>Flags</th><th>Escalation</th><th></th></tr>
+{% for r in rows %}{% set f = r.firm %}<tr>
+<td><strong>{{ f.company.name }}</strong>{% for i in r.issues %}<div><span class="tag warn">{{ i }}</span></div>{% endfor %}</td>
+<td>{% if r.options %}<form method="post" action="/deals/{{ deal.id }}/firms/{{ f.id }}/contact">
+<select name="choice" aria-label="Contact for {{ f.company.name }}" onchange="this.form.submit()">
+{% if not f.contact %}<option value="" selected disabled>Choose a contact</option>{% endif %}
+{% for p in r.options %}{% for e in p.emails %}<option value="{{ p.id }}|{{ e }}" {{ "selected" if p.id == f.contact_id and e == f.contact_email }}>{{ p.name }}{% if p.job_title %}, {{ p.job_title }}{% endif %} ({{ e }}){% if p.do_not_contact %} [Do Not Contact]{% endif %}</option>{% endfor %}{% endfor %}
+</select></form>{% else %}<span class="muted">Nobody with an email address in Attio</span>{% endif %}</td>
+<td>{% for flag in r.flags %}<span class="tag bad">{{ flag }}</span>{% else %}<span class="tag ok">Ready</span>{% endfor %}</td>
+<td><form method="post" action="/deals/{{ deal.id }}/firms/{{ f.id }}/no-escalate">
+{% if f.company.no_escalate %}<span class="tag warn">Don't escalate</span><button class="quiet small">Allow</button>
+{% else %}<span class="tag ok">Will escalate</span><button class="quiet small">Don't escalate</button>{% endif %}</form></td>
+<td><form method="post" action="/deals/{{ deal.id }}/firms/{{ f.id }}/remove"><button class="quiet small">Remove</button></form></td></tr>{% endfor %}
+</table></div>{% endif %}
+{% endblock %}

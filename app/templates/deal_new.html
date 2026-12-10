@@ -1,0 +1,11 @@
+{% extends "base.html" %}{% block body %}
+<h1>New deal</h1><p class="sub">These details drive the fit check when you pick companies. Leave any blank to skip that check.</p>
+<form class="card" method="post" action="/deals">
+<div class="row"><div><label for="name">Deal name</label><input id="name" type="text" name="name" required style="min-width:300px"></div>
+<div><label for="check_size">Check size ($MM)</label><input id="check_size" type="number" step="any" min="0" name="check_size"></div></div>
+<div class="row" style="margin-top:12px">
+{% for field, label, opts in [("asset_type","Asset type",asset_types),("location","Location",locations),("market","Market",markets),("capital_type","Capital",capital_types),("build_type","Ground up or existing",build_types)] %}
+<div><label for="{{ field }}">{{ label }}</label><select id="{{ field }}" name="{{ field }}"><option value="">Any</option>{% for o in opts %}<option>{{ o }}</option>{% endfor %}</select></div>{% endfor %}</div>
+<div style="margin-top:12px"><label for="notes">Notes</label><textarea id="notes" name="notes"></textarea></div>
+<p><button>Create deal and pick companies</button></p></form>
+{% endblock %}

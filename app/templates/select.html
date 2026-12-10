@@ -1,0 +1,25 @@
+{% extends "base.html" %}{% block body %}
+<h1>{{ deal.name }}</h1><p class="sub">Pick the companies to approach. The main contact shown is the person with the most recent email history.</p>
+{% set step = "select" %}{% include "_steps.html" %}
+{% if total == 0 %}<div class="card">No companies loaded yet. Go to <a href="/">Deals</a> and choose Sync from Attio first.</div>{% else %}
+<form class="card row" method="get">
+<div><label for="q">Name</label><input id="q" type="text" name="q" value="{{ q.get('q','') }}"></div>
+{% for field, label, opts in [("asset_type","Asset type",asset_types),("strategy","Capital strategy",strategies),("location","Target location",locations),("market","Market",markets)] %}
+<div><label for="{{ field }}">{{ label }}</label><select id="{{ field }}" name="{{ field }}"><option value="">Any</option>{% for o in opts %}<option {{ "selected" if q.get(field) == o }}>{{ o }}</option>{% endfor %}</select></div>{% endfor %}
+<div><label><input type="checkbox" name="lp_equity" value="1" {{ "checked" if q.get("lp_equity") }}> LP Equity</label>
+<label><input type="checkbox" name="pref_mezz" value="1" {{ "checked" if q.get("pref_mezz") }}> Pref/Mezz</label></div>
+<div><label><input type="checkbox" name="fits" value="1" {{ "checked" if q.get("fits") }}> Hide mismatches</label></div>
+<button class="quiet">Filter</button></form>
+<form method="post" style="margin-top:16px">
+<div class="row" style="justify-content:space-between;margin-bottom:8px"><span class="muted">{{ rows|length }} companies shown</span>
+<span><button type="button" class="quiet small" onclick="document.querySelectorAll('input[name=company]:not(:disabled)').forEach(b=>b.checked=true)">Select all shown</button>
+<button>Add selected to deal</button></span></div>
+<div class="tablewrap"><table><tr><th></th><th>Company</th><th>Fit with this deal</th><th>Check ($MM)</th><th>Main contact</th></tr>
+{% for r in rows %}{% set c = r.company %}<tr>
+<td><input type="checkbox" name="company" value="{{ c.id }}" aria-label="Select {{ c.name }}" {{ "disabled" if c.do_not_contact }}></td>
+<td><strong>{{ c.name }}</strong><div class="muted">{{ c.capital_strategies|join(", ") }}</div></td>
+<td>{% if c.do_not_contact %}<span class="tag bad">Do Not Contact</span>{% endif %}{% if r.issues %}{% for i in r.issues %}<span class="tag warn">{{ i }}</span>{% endfor %}{% else %}<span class="tag ok">No mismatches</span>{% endif %}</td>
+<td>{% if c.check_min is not none or c.check_max is not none %}{{ "%g"|format(c.check_min) if c.check_min is not none else "?" }}–{{ "%g"|format(c.check_max) if c.check_max is not none else "?" }}{% else %}—{% endif %}</td>
+<td>{% if r.contact %}{{ r.contact.name }}<div class="muted">{{ r.contact.job_title }}</div>{% else %}<span class="tag bad">No usable contact</span>{% endif %}</td></tr>{% endfor %}
+</table></div></form>{% endif %}
+{% endblock %}

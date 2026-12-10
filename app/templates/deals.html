@@ -1,0 +1,14 @@
+{% extends "base.html" %}{% block body %}
+{% if message %}<p class="notice">{{ message }}</p>{% endif %}
+<div class="row" style="justify-content:space-between"><div><h1>Deals</h1><p class="sub">Each deal has its own campaign and board.</p></div>
+<a class="btn" href="/deals/new">New deal</a></div>
+{% if deals %}<div class="tablewrap"><table><tr><th>Deal</th><th>Asset type</th><th>Check ($MM)</th><th>Location</th><th>Firms</th></tr>
+{% for d in deals %}<tr><td><a href="/deals/{{ d.id }}">{{ d.name }}</a></td><td>{{ d.asset_type or "—" }}</td>
+<td>{{ "%g"|format(d.check_size) if d.check_size is not none else "—" }}</td><td>{{ d.location or "—" }}</td><td>{{ d.firms|length }}</td></tr>{% endfor %}
+</table></div>{% else %}<div class="card muted">No deals yet. Create the first one.</div>{% endif %}
+<h2>Attio</h2>
+<div class="card row" style="justify-content:space-between"><span class="muted">
+{% if last_sync %}Last synced {{ last_sync.at.strftime("%b %d, %Y %H:%M") }} UTC: {{ last_sync.companies }} companies, {{ last_sync.people }} people.
+{% else %}Contacts have not been synced from Attio yet.{% endif %}</span>
+<form method="post" action="/sync"><button class="quiet">Sync from Attio</button></form></div>
+{% endblock %}
