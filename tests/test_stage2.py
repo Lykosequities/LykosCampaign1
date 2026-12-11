@@ -128,22 +128,32 @@ def test_granola_finds_note_from_pasted_link(monkeypatch):
         assert "2 most recent notes" in str(e)
 
 
-def test_llm_reads_tool_output_and_reports_api_errors():
+def test_llm_uses_structured_output_and_reports_problems():
+    import json
     seen = {}
 
     def ok(req):
-        import json
         seen.update(json.loads(req.content))
-        return httpx.Response(200, json={"content": [{"type": "tool_use", "input": {"rankings": [{"id": "c1", "tier": "strong", "score": 80, "reason": "r"}]}}]})
+        answer = {"rankings": [{"id": "c1", "tier": "Strong", "score": 80, "reason": "r"}]}
+        return httpx.Response(200, json={"stop_reason": "end_turn", "content": [
+            {"type": "thinking", "thinking": "..."}, {"type": "text", "text": json.dumps(answer)}]})
 
     out = LLM("k", "claude-sonnet-5-5", transport=httpx.MockTransport(ok)).rank("brief", [{"id": "c1"}])
-    assert out[0]["tier"] == "strong" and seen["tool_choice"] == {"type": "tool", "name": "record_rankings"}
-    bad = httpx.MockTransport(lambda r: httpx.Response(401, json={"error": {"message": "invalid x-api-key"}}))
-    try:
-        LLM("k", "m", transport=bad).brief("x")
-        assert False
-    except RuntimeError as e:
-        assert "401" in str(e) and "invalid x-api-key" in str(e)
+    assert out[0]["tier"] == "strong"  # capitalisation normalised
+    assert "tools" not in seen and "tool_choice" not in seen  # forced tool calls are rejected by current models
+    fmt = seen["output_config"]["format"]
+    assert fmt["type"] == "json_schema" and fmt["schema"]["additionalProperties"] is False
+    assert fmt["schema"]["properties"]["rankings"]["items"]["additionalProperties"] is False
+
+    def fails(response):
+        try:
+            LLM("k", "m", transport=httpx.MockTransport(lambda r: response)).rank("b", [{"id": "c1"}])
+        except RuntimeError as e:
+            return str(e)
+
+    assert "401" in fails(httpx.Response(401, json={"error": {"message": "invalid x-api-key"}}))
+    assert "cut off" in fails(httpx.Response(200, json={"stop_reason": "max_tokens", "content": [{"type": "text", "text": "{"}]}))
+    assert "expected format" in fails(httpx.Response(200, json={"stop_reason": "end_turn", "content": [{"type": "text", "text": "sorry"}]}))
 
 
 def make_deal(client, **extra):
