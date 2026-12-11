@@ -35,3 +35,7 @@ th { font-size:12px; text-transform:uppercase; letter-spacing:.04em; color:var(-
 .steps a { padding:5px 12px; border-radius:16px; background:#e3e8ee; text-decoration:none; font-size:14px; }
 .steps a.on { background:var(--accent); color:#fff; }
 .login { max-width:360px; margin:80px auto; }
+.btn.small { padding:3px 9px; font-size:13px; }
+header.top a { font-size:14px; }
+code { background:#eceff3; padding:1px 5px; border-radius:4px; font-size:13px; word-break:break-all; }
+input[type=file] { font:inherit; }

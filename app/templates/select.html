@@ -1,5 +1,5 @@
 {% extends "base.html" %}{% block body %}
-<h1>{{ deal.name }}</h1><p class="sub">Pick the companies to approach. The main contact shown is the person with the most recent email history.</p>
+<h1>{{ deal.name }}</h1><p class="sub">{% if ranked %}Ordered from best fit to worst by Claude{% if deal.ranking_stale %} <span class="tag warn">ranking is out of date</span>{% endif %}.{% else %}Not ranked yet: <a href="/deals/{{ deal.id }}/materials">rank companies</a> to order this list by fit.{% endif %} The main contact is the person with the most recent email history.</p>
 {% set step = "select" %}{% include "_steps.html" %}
 {% if total == 0 %}<div class="card">No companies loaded yet. Go to <a href="/">Deals</a> and choose Sync from Attio first.</div>{% else %}
 <form class="card row" method="get">
@@ -8,17 +8,20 @@
 <div><label for="{{ field }}">{{ label }}</label><select id="{{ field }}" name="{{ field }}"><option value="">Any</option>{% for o in opts %}<option {{ "selected" if q.get(field) == o }}>{{ o }}</option>{% endfor %}</select></div>{% endfor %}
 <div><label><input type="checkbox" name="lp_equity" value="1" {{ "checked" if q.get("lp_equity") }}> LP Equity</label>
 <label><input type="checkbox" name="pref_mezz" value="1" {{ "checked" if q.get("pref_mezz") }}> Pref/Mezz</label></div>
+{% if ranked %}<div><label for="tier">Fit</label><select id="tier" name="tier"><option value="">Any</option>{% for k, l in TIERS %}<option value="{{ k }}" {{ "selected" if q.get("tier") == k }}>{{ l }}</option>{% endfor %}</select></div>{% endif %}
 <div><label><input type="checkbox" name="fits" value="1" {{ "checked" if q.get("fits") }}> Hide mismatches</label></div>
 <button class="quiet">Filter</button></form>
 <form method="post" style="margin-top:16px">
 <div class="row" style="justify-content:space-between;margin-bottom:8px"><span class="muted">{{ rows|length }} companies shown</span>
 <span><button type="button" class="quiet small" onclick="document.querySelectorAll('input[name=company]:not(:disabled)').forEach(b=>b.checked=true)">Select all shown</button>
 <button>Add selected to deal</button></span></div>
-<div class="tablewrap"><table><tr><th></th><th>Company</th><th>Fit with this deal</th><th>Check ($MM)</th><th>Main contact</th></tr>
+<div class="tablewrap"><table><tr><th></th><th>Company</th>{% if ranked %}<th>Fit</th><th>Why</th>{% endif %}<th>Attribute check</th><th>Check ($MM)</th><th>Main contact</th></tr>
 {% for r in rows %}{% set c = r.company %}<tr>
 <td><input type="checkbox" name="company" value="{{ c.id }}" aria-label="Select {{ c.name }}" {{ "disabled" if c.do_not_contact }}></td>
 <td><strong>{{ c.name }}</strong><div class="muted">{{ c.capital_strategies|join(", ") }}</div></td>
-<td>{% if c.do_not_contact %}<span class="tag bad">Do Not Contact</span>{% endif %}{% if r.issues %}{% for i in r.issues %}<span class="tag warn">{{ i }}</span>{% endfor %}{% else %}<span class="tag ok">No mismatches</span>{% endif %}</td>
+{% if ranked %}<td>{% if c.do_not_contact %}<span class="tag bad">Do Not Contact</span>{% elif r.rank %}<span class="tag {{ {"strong":"ok","possible":"warn","unlikely":"bad"}.get(r.rank.tier, "") }}">{{ dict(TIERS)[r.rank.tier] }}</span>{% else %}<span class="muted">New since ranking</span>{% endif %}</td>
+<td style="min-width:260px">{{ r.rank.reason if r.rank and not c.do_not_contact else "" }}</td>{% endif %}
+<td>{% if c.do_not_contact and not ranked %}<span class="tag bad">Do Not Contact</span>{% endif %}{% if r.issues %}{% for i in r.issues %}<span class="tag warn">{{ i }}</span>{% endfor %}{% else %}<span class="tag ok">No mismatches</span>{% endif %}</td>
 <td>{% if c.check_min is not none or c.check_max is not none %}{{ "%g"|format(c.check_min) if c.check_min is not none else "?" }}–{{ "%g"|format(c.check_max) if c.check_max is not none else "?" }}{% else %}—{% endif %}</td>
 <td>{% if r.contact %}{{ r.contact.name }}<div class="muted">{{ r.contact.job_title }}</div>{% else %}<span class="tag bad">No usable contact</span>{% endif %}</td></tr>{% endfor %}
 </table></div></form>{% endif %}

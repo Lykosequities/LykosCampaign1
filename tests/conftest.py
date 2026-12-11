@@ -49,9 +49,73 @@ PEOPLE = [
 ]
 
 
+ATTIO_WRITES = []  # (path, values) for every PATCH the app sends
+
+
 def handler(request: httpx.Request) -> httpx.Response:
-    data = COMPANIES if "/companies/" in request.url.path else PEOPLE
+    import json
+    path = request.url.path
+    if request.method == "PATCH":
+        ATTIO_WRITES.append((path, json.loads(request.content)["data"]["values"]))
+        return httpx.Response(200, json={"data": {}})
+    if request.method == "GET":  # one record, read just before a write
+        return httpx.Response(200, json={"data": {"values": {"deal_history": [{"value": "Jan 2026, Old Deal: Passed."}]}}})
+    data = COMPANIES if "/companies/" in path else PEOPLE
     return httpx.Response(200, json={"data": data})
+
+
+class FakeLLM:
+    def __init__(self):
+        self.calls = []
+
+    def brief(self, materials):
+        self.calls.append(("brief", materials))
+        return "BRIEF: multifamily in Metairie"
+
+    def rank(self, brief, companies):
+        self.calls.append(("rank", companies))
+        table = {"c1": ("strong", 90, "Multifamily LP equity in range."), "c2": ("unlikely", 10, "Office only."),
+                 "c4": ("possible", 50, "No criteria on file.")}
+        return [dict(id=c["id"], tier=table[c["id"]][0], score=table[c["id"]][1], reason=table[c["id"]][2])
+                for c in companies if c["id"] in table] + [dict(id="made-up", tier="strong", score=99, reason="x")]
+
+    def sort_reply(self, brief, deal_name, firm, thread):
+        self.calls.append(("reply", firm))
+        if "unsubscribe me" in thread:
+            return {"label": "opt_out", "feedback": "Asked not to be contacted."}
+        if "pass" in thread:
+            return {"label": "pass", "feedback": "Not doing ground-up this year."}
+        return {"label": "out_of_office", "feedback": ""}
+
+
+class FakeGmail:
+    def __init__(self):
+        self.threads, self.sent = {}, []
+
+    def address(self):
+        return "henry@lykosequities.com"
+
+    def search_threads(self, query, limit=50):
+        return [tid for tid, t in self.threads.items() if any(term in query for term in t["match"])]
+
+    def thread(self, tid):
+        t = self.threads[tid]
+        return dict(subject=t["subject"], last_key=t["key"], text=t["text"],
+                    messages=[dict(id=t["key"], sender=t["sender"], to="", date="", body=t["text"])])
+
+    def send(self, to, subject, body):
+        self.sent.append((to, subject, body))
+
+
+class FakeGranola:
+    def note(self, link):
+        return "Sponsor intro call", "Meeting: Sponsor intro call\nSummary: 148 units, $12MM LP equity."
+
+
+@pytest.fixture
+def fakes():
+    ATTIO_WRITES.clear()
+    return dict(llm=FakeLLM(), gmail=FakeGmail(), granola=FakeGranola())
 
 
 @pytest.fixture
@@ -65,7 +129,14 @@ def attio_client():
 
 
 @pytest.fixture
-def client(factory, attio_client):
-    c = TestClient(create_app(factory, attio_client), follow_redirects=False)
+def services(fakes):
+    from app.services import Services
+    return Services(gmail=lambda s: fakes["gmail"], granola=lambda: fakes["granola"], llm=lambda: fakes["llm"],
+                    background=False)
+
+
+@pytest.fixture
+def client(factory, attio_client, services):
+    c = TestClient(create_app(factory, attio_client, services), follow_redirects=False)
     assert c.post("/login", data={"password": "test-password"}).status_code == 303
     return c

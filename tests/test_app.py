@@ -61,7 +61,7 @@ def test_full_flow(client, factory):
     assert "Synced+4+companies" in client.post("/sync").headers["location"]
     r = client.post("/deals", data={"name": "Metairie", "asset_type": "Multifamily", "check_size": "12",
                                     "location": "Sunbelt", "capital_type": "LP Equity"})
-    assert r.headers["location"] == "/deals/1/select"
+    assert r.headers["location"] == "/deals/1/materials"
     page = client.get("/deals/1/select").text
     assert "Alpha Capital" in page and "Bob Recent" in page and "No usable contact" in page
     assert "Beta Partners" not in client.get("/deals/1/select?fits=1").text

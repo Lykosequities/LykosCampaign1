@@ -1,0 +1,7 @@
+{% extends "base.html" %}{% block body %}
+<h1>Activity</h1><p class="sub">Every change the app has made in Attio. A summary is emailed once a day when there is anything new.</p>
+{% if not writes %}<div class="card muted">The app has not written anything to Attio yet.</div>{% else %}
+<div class="tablewrap"><table><tr><th>When (UTC)</th><th>Record</th><th>Field</th><th>What was written</th></tr>
+{% for w in writes %}<tr><td>{{ w.at.strftime("%b %d, %Y %H:%M") }}</td><td>{{ w.record_name }}</td><td>{{ w.field }}</td>
+<td>{{ w.text }}{% if w.error %}<div><span class="tag bad">{{ w.error }}</span></div>{% endif %}</td></tr>{% endfor %}</table></div>{% endif %}
+{% endblock %}

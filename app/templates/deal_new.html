@@ -1,11 +1,15 @@
 {% extends "base.html" %}{% block body %}
 <h1>New deal</h1><p class="sub">These details drive the fit check when you pick companies. Leave any blank to skip that check.</p>
-<form class="card" method="post" action="/deals">
+<form class="card" method="post" action="/deals" enctype="multipart/form-data">
 <div class="row"><div><label for="name">Deal name</label><input id="name" type="text" name="name" required style="min-width:300px"></div>
 <div><label for="check_size">Check size ($MM)</label><input id="check_size" type="number" step="any" min="0" name="check_size"></div></div>
 <div class="row" style="margin-top:12px">
 {% for field, label, opts in [("asset_type","Asset type",asset_types),("location","Location",locations),("market","Market",markets),("capital_type","Capital",capital_types),("build_type","Ground up or existing",build_types)] %}
 <div><label for="{{ field }}">{{ label }}</label><select id="{{ field }}" name="{{ field }}"><option value="">Any</option>{% for o in opts %}<option>{{ o }}</option>{% endfor %}</select></div>{% endfor %}</div>
-<div style="margin-top:12px"><label for="notes">Notes</label><textarea id="notes" name="notes"></textarea></div>
-<p><button>Create deal and pick companies</button></p></form>
+<div style="margin-top:12px"><label for="notes">Description</label><textarea id="notes" name="notes" style="min-height:140px" placeholder="Anything you know about the deal: the business plan, the sponsor, what kind of investor it suits."></textarea></div>
+<div style="margin-top:12px"><label for="files">Documents (PDF, Excel, Word, PowerPoint; up to 25 MB each)</label><input id="files" type="file" name="files" multiple accept=".pdf,.xlsx,.xlsm,.docx,.pptx,.txt,.csv"></div>
+<div class="row" style="margin-top:12px"><div><label for="sponsor_email">Sponsor email address</label><input id="sponsor_email" type="text" name="sponsor_email" placeholder="name@sponsor.com"></div>
+<div><label for="sponsor_domain">Sponsor email domain</label><input id="sponsor_domain" type="text" name="sponsor_domain" placeholder="sponsor.com"></div>
+<div style="flex:1"><label for="granola_url">Granola note link</label><input id="granola_url" type="text" name="granola_url" style="width:100%" placeholder="https://notes.granola.ai/d/..."></div></div>
+<p><button>Create deal</button></p></form>
 {% endblock %}

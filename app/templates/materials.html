@@ -1,0 +1,46 @@
+{% extends "base.html" %}{% block head %}{% if deal.rank_state == "running" %}<meta http-equiv="refresh" content="5">{% endif %}{% endblock %}{% block body %}
+<h1>{{ deal.name }}</h1><p class="sub">Everything Claude reads to rank companies for this deal.</p>
+{% set step = "materials" %}{% include "_steps.html" %}
+{% if message %}<p class="notice">{{ message }}</p>{% endif %}
+<div class="card">
+<div class="row" style="justify-content:space-between"><div>
+{% if deal.rank_state == "running" %}<strong>Ranking in progress.</strong> <span class="muted">{{ deal.rank_message }}. This page refreshes itself.</span>
+{% elif deal.rank_state == "error" %}<span class="tag bad">Ranking failed</span> {{ deal.rank_message }}
+{% elif deal.ranked_at %}<strong>Ranked {{ deal.rankings|length }} companies</strong> <span class="muted">on {{ deal.ranked_at.strftime("%b %d, %Y %H:%M") }} UTC.</span>
+{% if deal.ranking_stale %}<span class="tag warn">Out of date: materials changed since</span>{% endif %}
+{% else %}<strong>Not ranked yet.</strong> <span class="muted">{{ companies }} companies synced from Attio.</span>{% endif %}</div>
+<div>{% if deal.ranked_at %}<a class="btn quiet" href="/deals/{{ deal.id }}/select">See ranking</a>{% endif %}
+<form method="post" action="/deals/{{ deal.id }}/rank" style="display:inline"><button {{ "disabled" if deal.rank_state == "running" or not can_rank }}>{{ "Rank again" if deal.ranked_at else "Rank companies" }}</button></form></div></div>
+{% if not can_rank %}<p class="muted" style="margin-bottom:0">Ranking needs ANTHROPIC_API_KEY set in Railway. See <a href="/connections">Connections</a>.</p>{% endif %}
+</div>
+{% if deal.brief %}<h2>Claude's read of the deal</h2><div class="card" style="white-space:pre-wrap">{{ deal.brief }}</div>{% endif %}
+
+<h2>Description and sources</h2>
+<form class="card" method="post" action="/deals/{{ deal.id }}/materials">
+<label for="notes">Description</label><textarea id="notes" name="notes" style="min-height:140px">{{ deal.notes }}</textarea>
+<div class="row" style="margin-top:12px"><div><label for="sponsor_email">Sponsor email address</label><input id="sponsor_email" type="text" name="sponsor_email" value="{{ deal.sponsor_email or '' }}"></div>
+<div><label for="sponsor_domain">Sponsor email domain</label><input id="sponsor_domain" type="text" name="sponsor_domain" value="{{ deal.sponsor_domain or '' }}"></div>
+<div style="flex:1"><label for="granola_url">Granola note link</label><input id="granola_url" type="text" name="granola_url" style="width:100%" value="{{ deal.granola_url or '' }}"></div></div>
+<p style="margin-bottom:0"><button>Save</button></p></form>
+
+<div class="card" style="margin-top:12px"><div class="row" style="justify-content:space-between"><div>
+<div><strong>Sponsor emails:</strong> {{ deal.threads|length }} thread(s) pulled{% if not (deal.sponsor_email or deal.sponsor_domain) %} <span class="muted">(no sponsor set)</span>{% endif %}</div>
+<div><strong>Granola note:</strong> {% if deal.granola_text %}{{ deal.granola_title }}{% elif deal.granola_url %}<span class="muted">not pulled yet</span>{% else %}<span class="muted">none linked</span>{% endif %}</div>
+<div class="muted">{% if deal.sources_checked_at %}Last checked {{ deal.sources_checked_at.strftime("%b %d, %Y %H:%M") }} UTC. Checked again every hour.{% endif %}</div>
+{% if deal.source_error %}<div><span class="tag bad">{{ deal.source_error }}</span></div>{% endif %}</div>
+<form method="post" action="/deals/{{ deal.id }}/refresh"><button class="quiet">Check now</button></form></div></div>
+
+<h2>Documents</h2>
+{% if deal.documents %}<div class="tablewrap"><table><tr><th>File</th><th>Size</th><th>Claude can read</th><th></th></tr>
+{% for d in deal.documents %}<tr><td><a href="/deals/{{ deal.id }}/documents/{{ d.id }}">{{ d.filename }}</a></td><td>{{ "%.1f"|format(d.size / 1048576) }} MB</td>
+<td>{% if d.warning %}<span class="tag warn">{{ d.warning }}</span>{% else %}<span class="tag ok">{{ "{:,}".format(d.text|length) }} characters</span>{% endif %}</td>
+<td><form method="post" action="/deals/{{ deal.id }}/documents/{{ d.id }}/delete"><button class="quiet small">Remove</button></form></td></tr>{% endfor %}</table></div>
+{% else %}<div class="card muted">No documents yet.</div>{% endif %}
+<form class="card row" style="margin-top:12px" method="post" action="/deals/{{ deal.id }}/documents" enctype="multipart/form-data">
+<div><label for="files">Add documents (PDF, Excel, Word, PowerPoint; up to 25 MB each)</label><input id="files" type="file" name="files" multiple required accept=".pdf,.xlsx,.xlsm,.docx,.pptx,.txt,.csv"></div><button class="quiet">Upload</button></form>
+
+<h2>Delete this deal</h2>
+<form class="card row" method="post" action="/deals/{{ deal.id }}/delete">
+<div><label for="confirm">Removes the deal, its documents and its ranking for good. Type the deal name to confirm.</label><input id="confirm" type="text" name="confirm" autocomplete="off" style="min-width:300px"></div>
+<button class="quiet" style="border-color:var(--bad);color:var(--bad)">Delete deal</button></form>
+{% endblock %}

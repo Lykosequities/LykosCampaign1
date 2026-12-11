@@ -35,6 +35,15 @@ class AttioClient:
                 return out
             offset += PAGE
 
+    def get_record(self, object_slug: str, record_id: str) -> dict:
+        r = self._http.get(f"/objects/{object_slug}/records/{record_id}")
+        r.raise_for_status()
+        return r.json().get("data", {})
+
+    def update_record(self, object_slug: str, record_id: str, values: dict) -> None:
+        r = self._http.patch(f"/objects/{object_slug}/records/{record_id}", json={"data": {"values": values}})
+        r.raise_for_status()
+
 
 # --- reading Attio's value shapes -------------------------------------------------
 
@@ -76,6 +85,10 @@ def parse_company(rec: dict) -> dict:
         ground_up=_first(rec, "ground_up"),
         existing_asset=_first(rec, "existing_asset"),
         do_not_contact=bool(_first(rec, "do_not_contact")),
+        description=_first(rec, "description") or "",
+        raw_notes=_first(rec, "notes_2") or "",
+        ai_summary=_first(rec, "ai_summary") or "",
+        deal_history=_first(rec, "deal_history") or "",
     )
 
 

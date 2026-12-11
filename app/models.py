@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 
-from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, String, Text, UniqueConstraint
+from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Integer, LargeBinary, String, Text, UniqueConstraint
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 # One status per firm per deal. Nothing can sit outside these.
@@ -43,6 +43,11 @@ class Company(Base):
     existing_asset: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     do_not_contact: Mapped[bool] = mapped_column(Boolean, default=False)
     no_escalate: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Free text the ranking reads. Columns added after stage 1 are nullable so old rows stay valid.
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    raw_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    ai_summary: Mapped[str | None] = mapped_column(Text, nullable=True)
+    deal_history: Mapped[str | None] = mapped_column(Text, nullable=True)
     people: Mapped[list["Person"]] = relationship(back_populates="company")
 
 
@@ -73,9 +78,28 @@ class Deal(Base):
     market: Mapped[str] = mapped_column(String, default="")
     capital_type: Mapped[str] = mapped_column(String, default="")  # "LP Equity" | "Pref/Mezz" | ""
     build_type: Mapped[str] = mapped_column(String, default="")  # "Ground Up" | "Existing Asset" | ""
-    notes: Mapped[str] = mapped_column(Text, default="")
+    notes: Mapped[str] = mapped_column(Text, default="")  # the deal description
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    sponsor_email: Mapped[str | None] = mapped_column(String, nullable=True)
+    sponsor_domain: Mapped[str | None] = mapped_column(String, nullable=True)
+    granola_url: Mapped[str | None] = mapped_column(String, nullable=True)
+    granola_title: Mapped[str | None] = mapped_column(String, nullable=True)
+    granola_text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    source_error: Mapped[str | None] = mapped_column(Text, nullable=True)  # last Granola/Gmail pull problem
+    sources_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    brief: Mapped[str | None] = mapped_column(Text, nullable=True)  # Claude's summary of the deal
+    materials_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    ranked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    rank_state: Mapped[str | None] = mapped_column(String, nullable=True)  # running | error | None
+    rank_message: Mapped[str | None] = mapped_column(Text, nullable=True)
     firms: Mapped[list["DealFirm"]] = relationship(back_populates="deal", cascade="all, delete-orphan")
+    documents: Mapped[list["Document"]] = relationship(back_populates="deal", cascade="all, delete-orphan")
+    threads: Mapped[list["SponsorThread"]] = relationship(cascade="all, delete-orphan")
+    rankings: Mapped[list["Ranking"]] = relationship(cascade="all, delete-orphan")
+
+    @property
+    def ranking_stale(self) -> bool:
+        return bool(self.ranked_at and self.materials_at and self.materials_at > self.ranked_at)
 
 
 class DealFirm(Base):
@@ -90,6 +114,9 @@ class DealFirm(Base):
     contact_id: Mapped[str | None] = mapped_column(ForeignKey("people.id"), nullable=True)
     contact_email: Mapped[str] = mapped_column(String, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    feedback: Mapped[str | None] = mapped_column(Text, nullable=True)  # goes in the sponsor's status report
+    status_source: Mapped[str | None] = mapped_column(String, nullable=True)  # "manual" | "auto"
+    reply_key: Mapped[str | None] = mapped_column(String, nullable=True)  # last mailbox reply already sorted
     deal: Mapped[Deal] = relationship(back_populates="firms")
     company: Mapped[Company] = relationship()
     contact: Mapped[Person | None] = relationship()
@@ -101,3 +128,66 @@ class SyncLog(Base):
     at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     companies: Mapped[int] = mapped_column(default=0)
     people: Mapped[int] = mapped_column(default=0)
+
+
+class Document(Base):
+    """A file uploaded to a deal. Kept in the database because Railway's disk does not persist."""
+
+    __tablename__ = "documents"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    deal_id: Mapped[int] = mapped_column(ForeignKey("deals.id"), index=True)
+    filename: Mapped[str] = mapped_column(String)
+    size: Mapped[int] = mapped_column(Integer, default=0)
+    data: Mapped[bytes] = mapped_column(LargeBinary, deferred=True)
+    text: Mapped[str] = mapped_column(Text, default="")
+    warning: Mapped[str] = mapped_column(String, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    deal: Mapped[Deal] = relationship(back_populates="documents")
+
+
+class SponsorThread(Base):
+    """An email thread with the deal's sponsor, copied from the mailbox for the ranking to read."""
+
+    __tablename__ = "sponsor_threads"
+    __table_args__ = (UniqueConstraint("deal_id", "thread_id"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    deal_id: Mapped[int] = mapped_column(ForeignKey("deals.id"), index=True)
+    thread_id: Mapped[str] = mapped_column(String)
+    subject: Mapped[str] = mapped_column(String, default="")
+    last_key: Mapped[str] = mapped_column(String, default="")  # id of the newest message seen
+    text: Mapped[str] = mapped_column(Text, default="")
+
+
+class Ranking(Base):
+    __tablename__ = "rankings"
+    __table_args__ = (UniqueConstraint("deal_id", "company_id"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    deal_id: Mapped[int] = mapped_column(ForeignKey("deals.id"), index=True)
+    company_id: Mapped[str] = mapped_column(ForeignKey("companies.id"))
+    tier: Mapped[str] = mapped_column(String)  # strong | possible | unlikely | unranked
+    score: Mapped[int] = mapped_column(Integer, default=0)
+    reason: Mapped[str] = mapped_column(Text, default="")
+
+
+class Setting(Base):
+    __tablename__ = "settings"
+    key: Mapped[str] = mapped_column(String, primary_key=True)
+    value: Mapped[str] = mapped_column(Text, default="")
+
+
+class AttioWrite(Base):
+    """Every change the app makes in Attio, for the activity log and the daily email."""
+
+    __tablename__ = "attio_writes"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    record_name: Mapped[str] = mapped_column(String, default="")
+    field: Mapped[str] = mapped_column(String, default="")
+    text: Mapped[str] = mapped_column(Text, default="")
+    key: Mapped[str] = mapped_column(String, default="", index=True)  # stops the same outcome being written twice
+    error: Mapped[str] = mapped_column(String, default="")
+    notified: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+TIERS = [("strong", "Strong"), ("possible", "Possible"), ("unlikely", "Unlikely"), ("unranked", "Not ranked")]
+TIER_ORDER = {k: i for i, (k, _) in enumerate(TIERS)}

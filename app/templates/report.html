@@ -1,0 +1,18 @@
+{% extends "base.html" %}{% block body %}
+<h1>{{ deal.name }}</h1><p class="sub">What the sponsor sees: each company, where it stands, and its feedback.</p>
+{% set step = "report" %}{% include "_steps.html" %}
+{% if message %}<p class="notice">{{ message }}</p>{% endif %}
+<div class="card row" style="justify-content:space-between;margin-bottom:16px"><span class="muted">
+{% if can_sort %}Replies in the mailbox are sorted every hour. Statuses you set by hand are never overwritten.
+{% else %}Automatic reply sorting needs the mailbox and the Claude key connected. See <a href="/connections">Connections</a>.{% endif %}</span>
+<span><form method="post" action="/deals/{{ deal.id }}/sort-replies" style="display:inline"><button class="quiet" {{ "disabled" if not can_sort }}>Sort replies now</button></form>
+<a class="btn" href="/deals/{{ deal.id }}/report.xlsx">Export to Excel</a></span></div>
+{% if not firms %}<div class="card muted">No companies on this deal yet.</div>{% else %}
+<div class="tablewrap"><table><tr><th>Company</th><th>Status</th><th>Feedback for the sponsor</th></tr>
+{% for f in firms %}<tr><td><strong>{{ f.company.name }}</strong></td>
+<td><form method="post" action="/deals/{{ deal.id }}/firms/{{ f.id }}/status?to=report"><select name="status" aria-label="Status for {{ f.company.name }}" onchange="this.form.submit()">
+{% for k, l in labels.items() %}<option value="{{ k }}" {{ "selected" if k == f.status }}>{{ l }}</option>{% endfor %}</select></form>
+{% if f.status_source == "auto" %}<div class="muted" style="font-size:12px">Set from a reply</div>{% endif %}</td>
+<td><form method="post" action="/deals/{{ deal.id }}/firms/{{ f.id }}/feedback" class="row"><textarea name="feedback" aria-label="Feedback from {{ f.company.name }}" style="flex:1;min-height:48px">{{ f.feedback or "" }}</textarea><button class="quiet small">Save</button></form></td></tr>{% endfor %}
+</table></div>{% endif %}
+{% endblock %}

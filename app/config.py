@@ -21,3 +21,28 @@ def session_secret() -> str:
 
 def attio_api_key() -> str:
     return os.environ.get("ATTIO_API_KEY", "")
+
+
+def anthropic_api_key() -> str:
+    return os.environ.get("ANTHROPIC_API_KEY", "")
+
+
+def anthropic_model() -> str:
+    return os.environ.get("ANTHROPIC_MODEL", "claude-sonnet-5-5")
+
+
+def granola_api_key() -> str:
+    return os.environ.get("GRANOLA_API_KEY", "")
+
+
+def google_client_id() -> str:
+    return os.environ.get("GOOGLE_CLIENT_ID", "")
+
+
+def google_client_secret() -> str:
+    return os.environ.get("GOOGLE_CLIENT_SECRET", "")
+
+
+def mailbox() -> str:
+    """The only mailbox the app may connect to."""
+    return os.environ.get("MAILBOX", "henry@lykosequities.com").lower()
