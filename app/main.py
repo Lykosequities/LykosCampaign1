@@ -458,11 +458,28 @@ def create_app(session_factory=None, attio_client=None, services: Services | Non
         expected = request.session.pop("oauth_state", None)
         if not code or not expected or not secrets.compare_digest(state, expected):
             return back("/connections?m=" + quote("Google sign-in was cancelled or expired. Try again."))
+        def reason(e: Exception) -> str:
+            """Google's own explanation, which says what to fix. Never includes the secret or tokens."""
+            try:
+                body = e.response.json()
+                err = body.get("error")
+                detail = body.get("error_description") or (err.get("message") if isinstance(err, dict) else err)
+                return f"{e.response.status_code} {detail}"[:200]
+            except Exception:
+                return type(e).__name__
+
         try:
             token = gmail.exchange_code(code, str(request.url_for("google_callback")))
+        except Exception as e:
+            return back("/connections?m=" + quote(
+                f"Google rejected the sign-in ({reason(e)}). This step usually fails when GOOGLE_CLIENT_SECRET "
+                "in Railway is wrong."))
+        try:
             address = gmail.Gmail(token).address()
         except Exception as e:
-            return back("/connections?m=" + quote(f"Google sign-in failed: {type(e).__name__}"))
+            return back("/connections?m=" + quote(
+                f"Signed in, but Gmail refused access ({reason(e)}). This usually means the Gmail API is not "
+                "enabled in the Google Cloud project, or a permission box was left unticked."))
         if address != config.mailbox():
             return back("/connections?m=" + quote(f"Signed in as {address}. Only {config.mailbox()} can be connected."))
         s.merge(Setting(key="google_refresh_token", value=token))
