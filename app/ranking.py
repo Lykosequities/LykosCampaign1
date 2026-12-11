@@ -20,7 +20,8 @@ def refresh_sources(s, services, deal: Deal) -> bool:
             problems.append("Granola: add GRANOLA_API_KEY in Railway")
         else:
             try:
-                title, text = client.note(deal.granola_url)
+                hints = [deal.sponsor_email or "", deal.sponsor_domain or "", deal.name]
+                title, text, deal.granola_note_id = client.note(deal.granola_url, deal.granola_note_id, hints)
                 if text != (deal.granola_text or ""):
                     deal.granola_title, deal.granola_text, changed = title, text, True
             except Exception as e:

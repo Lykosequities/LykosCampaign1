@@ -180,7 +180,7 @@ def create_app(session_factory=None, attio_client=None, services: Services | Non
         new = (notes.strip(), email, domain, granola_url.strip())
         if new != (deal.notes, deal.sponsor_email or "", deal.sponsor_domain or "", deal.granola_url or ""):
             if new[3] != (deal.granola_url or ""):
-                deal.granola_text = deal.granola_title = None
+                deal.granola_text = deal.granola_title = deal.granola_note_id = None
             if new[1:3] != (deal.sponsor_email or "", deal.sponsor_domain or ""):
                 deal.threads.clear()
             deal.notes, deal.sponsor_email, deal.sponsor_domain, deal.granola_url = new

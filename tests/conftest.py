@@ -108,8 +108,9 @@ class FakeGmail:
 
 
 class FakeGranola:
-    def note(self, link):
-        return "Sponsor intro call", "Meeting: Sponsor intro call\nSummary: 148 units, $12MM LP equity."
+    def note(self, link, note_id=None, hints=None):
+        self.seen = (note_id, hints)
+        return "Sponsor intro call", "Meeting: Sponsor intro call\nSummary: 148 units, $12MM LP equity.", "not_1d3tmYTlCICgjy"
 
 
 @pytest.fixture

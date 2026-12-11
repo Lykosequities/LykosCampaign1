@@ -89,20 +89,43 @@ def test_gmail_body_drops_quoted_history():
     assert _body(payload) == "Thanks, we will pass."
 
 
-def test_granola_finds_note_from_pasted_link():
-    uuid = "f3e45e0f-24cc-480b-9a6c-8b1f5e3d7a2c"
+def test_granola_finds_note_from_pasted_link(monkeypatch):
+    """Granola's note lists carry no links, so the note is found by opening candidates and comparing web_url."""
+    import app.granola as g
+    monkeypatch.setattr(g.time, "sleep", lambda s: None)
+    uuid, opened = "f3e45e0f-24cc-480b-9a6c-8b1f5e3d7a2c", []
+    notes = {"not_aaaaaaaaaaaaaa": "https://notes.granola.ai/d/11111111-1111-1111-1111-111111111111",
+             "not_1d3tmYTlCICgjy": f"https://notes.granola.ai/d/{uuid}"}
 
     def handler(req):
-        if req.url.path == "/v1/notes":
+        import json
+        path = req.url.path
+        if path == "/v1/notes/search":
+            body = json.loads(req.content)
+            assert body.get("participant") == "sponsor.com" or body.get("keywords") == ["Metairie"]
+            return httpx.Response(200, json={"notes": [{"id": "not_aaaaaaaaaaaaaa"}], "hasMore": False, "cursor": None})
+        if path == "/v1/notes":
             if "cursor" not in req.url.params:
-                return httpx.Response(200, json={"notes": [{"id": "not_aaaaaaaaaaaaaa", "web_url": "https://notes.granola.ai/d/other"}], "hasMore": True, "cursor": "c2"})
-            return httpx.Response(200, json={"notes": [{"id": "not_1d3tmYTlCICgjy", "web_url": f"https://notes.granola.ai/d/{uuid}"}], "hasMore": False})
-        assert req.url.path == "/v1/notes/not_1d3tmYTlCICgjy"
-        return httpx.Response(200, json={"title": "Intro", "summary_markdown": "148 units", "attendees": [{"name": "Ann"}],
+                return httpx.Response(200, json={"notes": [{"id": "not_aaaaaaaaaaaaaa"}], "hasMore": True, "cursor": "c2"})
+            return httpx.Response(200, json={"notes": [{"id": "not_1d3tmYTlCICgjy"}], "hasMore": False, "cursor": None})
+        note_id = path.rsplit("/", 1)[1]
+        opened.append((note_id, req.url.params.get("include")))
+        return httpx.Response(200, json={"title": "Intro", "web_url": notes[note_id], "summary_markdown": "148 units",
+                                         "attendees": [{"name": "Ann"}],
                                          "transcript": [{"speaker": {"attribution": "them"}, "text": "We need 12 million"}]})
 
-    title, body = Granola("k", transport=httpx.MockTransport(handler)).note(f"https://notes.granola.ai/d/{uuid}?x=1")
-    assert title == "Intro" and "148 units" in body and "them: We need 12 million" in body
+    client = Granola("k", transport=httpx.MockTransport(handler))
+    title, body, note_id = client.note(f"https://notes.granola.ai/d/{uuid}?x=1", hints=["sponsor.com", "Metairie"])
+    assert (title, note_id) == ("Intro", "not_1d3tmYTlCICgjy") and "148 units" in body and "them: We need 12 million" in body
+    assert [o[0] for o in opened] == ["not_aaaaaaaaaaaaaa", "not_1d3tmYTlCICgjy", "not_1d3tmYTlCICgjy"]  # each candidate once
+    opened.clear()
+    client.note("ignored", note_id="not_1d3tmYTlCICgjy")  # later refreshes skip the search
+    assert opened == [("not_1d3tmYTlCICgjy", "transcript")]
+    try:
+        client.note("https://notes.granola.ai/d/99999999-9999-9999-9999-999999999999")
+        assert False
+    except g.NoteNotFound as e:
+        assert "2 most recent notes" in str(e)
 
 
 def test_llm_reads_tool_output_and_reports_api_errors():
@@ -141,6 +164,7 @@ def test_materials_ranking_and_reranking(client, factory, fakes):
     deal = s.get(Deal, 1)
     assert [d.filename for d in deal.documents] == ["OM.docx", "model.xlsx"]
     assert deal.granola_title == "Sponsor intro call" and len(deal.threads) == 1
+    assert deal.granola_note_id == "not_1d3tmYTlCICgjy" and fakes["granola"].seen[1] == ["ann@sponsor.com", "sponsor.com", "Metairie"]
     text_sent = materials_text(deal)
     for expected in ["148-unit adaptive reuse", "offering memorandum", "Line item 3", "148 units, $12MM", "raising $12MM"]:
         assert expected in text_sent

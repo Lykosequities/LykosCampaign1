@@ -83,6 +83,7 @@ class Deal(Base):
     sponsor_email: Mapped[str | None] = mapped_column(String, nullable=True)
     sponsor_domain: Mapped[str | None] = mapped_column(String, nullable=True)
     granola_url: Mapped[str | None] = mapped_column(String, nullable=True)
+    granola_note_id: Mapped[str | None] = mapped_column(String, nullable=True)  # Granola's own id, once found
     granola_title: Mapped[str | None] = mapped_column(String, nullable=True)
     granola_text: Mapped[str | None] = mapped_column(Text, nullable=True)
     source_error: Mapped[str | None] = mapped_column(Text, nullable=True)  # last Granola/Gmail pull problem
