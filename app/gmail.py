@@ -112,10 +112,29 @@ class Gmail:
         return dict(subject=subject, last_key=messages[-1]["id"] if messages else "", messages=messages,
                     text=text[:20000])
 
-    def send(self, to: str, subject: str, body: str) -> None:
+    def send_message(self, to: str, subject: str, body: str, thread_id: str | None = None,
+                     reply_to: str | None = None) -> dict:
+        """Send a plain-text email. Pass thread_id and reply_to (the first email's Message-ID) to keep a
+        follow-up in the same thread. Returns {id, thread_id, rfc_id}."""
         msg = EmailMessage()
         msg["To"], msg["Subject"] = to, subject
+        if reply_to:
+            msg["In-Reply-To"], msg["References"] = reply_to, reply_to
         msg.set_content(body)
-        raw = base64.urlsafe_b64encode(msg.as_bytes()).decode()
-        r = self._http.post(API + "/messages/send", json={"raw": raw}, headers=self._headers())
+        payload = {"raw": base64.urlsafe_b64encode(msg.as_bytes()).decode()}
+        if thread_id:
+            payload["threadId"] = thread_id
+        r = self._http.post(API + "/messages/send", json=payload, headers=self._headers())
         r.raise_for_status()
+        sent = r.json()
+        rfc_id = ""
+        try:  # the Message-ID is only needed for threading; never fail a completed send over it
+            meta = self._get(f"/messages/{sent['id']}", format="metadata", metadataHeaders="Message-Id")
+            rfc_id = next((h["value"] for h in meta.get("payload", {}).get("headers", [])
+                           if h["name"].lower() == "message-id"), "")
+        except Exception:
+            pass
+        return dict(id=sent["id"], thread_id=sent.get("threadId", ""), rfc_id=rfc_id)
+
+    def send(self, to: str, subject: str, body: str) -> None:
+        self.send_message(to, subject, body)

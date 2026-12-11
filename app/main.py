@@ -12,12 +12,12 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 from starlette.middleware.sessions import SessionMiddleware
 
-from . import attio, config, gmail
+from . import attio, config, engine, gmail
 from .db import make_session_factory
 from .extract import KINDS, MAX_BYTES, extract
 from .feedback import record_outcome, sort_replies
 from .models import (STATUS_LABELS, STATUSES, TIER_ORDER, TIERS, AttioWrite, Company, Deal, DealFirm, Document,
-                     Person, Ranking, Setting, SyncLog, now)
+                     Enrollment, Notice, Person, Ranking, Sent, Setting, SyncLog, now)
 from .ranking import refresh_sources, start_ranking
 from .selection import fit_issues, pick_email, pick_main_contact
 from .services import Services
@@ -133,6 +133,8 @@ def create_app(session_factory=None, attio_client=None, services: Services | Non
     @app.get("/", response_class=HTMLResponse, dependencies=[Depends(signed_in)])
     def deals(request: Request, s: Session = Depends(db)):
         rows = s.scalars(select(Deal).options(selectinload(Deal.firms)).order_by(Deal.created_at.desc())).all()
+        if not request.query_params.get("archived"):
+            rows = [d for d in rows if not d.archived]
         last = s.scalars(select(SyncLog).order_by(SyncLog.at.desc())).first()
         return page(request, "deals.html", deals=rows, last_sync=last, message=request.query_params.get("m", ""))
 
@@ -235,10 +237,120 @@ def create_app(session_factory=None, attio_client=None, services: Services | Non
         deal = get_deal(s, deal_id)
         if confirm.strip() != deal.name:
             return back(f"/deals/{deal_id}/materials?m=" + quote("Type the deal name exactly to delete it."))
-        # No emails can be sent yet. Once sending exists, deals that have sent mail will be archived instead.
+        if s.scalars(select(Sent).where(Sent.deal_id == deal.id)).first():
+            # Keep the record of who was emailed, for opt-outs and compliance: stop and hide instead.
+            deal.archived, deal.campaign_state = True, "paused"
+            for firm in deal.firms:
+                engine.stop_firm(s, firm)
+            s.commit()
+            return back("/?m=" + quote(f"{deal.name} has sent emails, so it was archived instead of deleted."))
         s.delete(deal)
         s.commit()
         return back("/?m=" + quote(f"Deleted {deal.name}."))
+
+    # --- campaign: the three emails, launch, and who is where ------------------------------
+
+    def campaign_url(deal_id: int, message: str = "") -> str:
+        return f"/deals/{deal_id}/campaign" + (f"?m={quote(message)}" if message else "")
+
+    @app.get("/deals/{deal_id}/campaign", response_class=HTMLResponse, dependencies=[Depends(signed_in)])
+    def campaign(request: Request, deal_id: int, s: Session = Depends(db)):
+        deal = get_deal(s, deal_id)
+        queued = [f for f in deal.firms if f.status == "queued" and not f.enrollments]
+        ready = [f for f in queued if f.contact and f.contact_email and not f.company.do_not_contact]
+        preview = sample = None
+        if deal.enrollments:
+            e = deal.enrollments[0]
+            sample = dict(name=e.name, first_name=e.first_name, firm=e.firm.company.name)
+        elif ready:
+            c = ready[0].contact
+            sample = dict(name=c.name, first_name=c.first_name or c.name.split(" ")[0], firm=ready[0].company.name)
+        if sample and engine.templates_ready(deal):
+            preview = [engine.email_text(s, deal, sample["first_name"], sample["firm"], n) for n in (1, 2, 3)]
+        rows = sorted(deal.enrollments, key=lambda e: (e.firm.company.name.lower(), e.position))
+        calls = [f for f in deal.firms if f.status == "no_response"]
+        return page(request, "campaign.html", deal=deal, message=request.query_params.get("m", ""), ready=len(ready),
+                    waiting=len(queued) - len(ready), preview=preview, sample=sample, rows=rows, calls=calls,
+                    live=engine.is_live(s), mailbox=config.mailbox(), has_mail=bool(services.gmail(s)),
+                    signature=engine.get_setting(s, "signature"), sent_today=engine.sent_today(s, now()),
+                    cap=config.daily_cap(), people={p.id: p for f in calls for p in f.company.people})
+
+    @app.post("/deals/{deal_id}/campaign", dependencies=[Depends(signed_in)])
+    def save_campaign(deal_id: int, email_subject: str = Form(""), email_body_1: str = Form(""),
+                      email_body_2: str = Form(""), email_body_3: str = Form(""), s: Session = Depends(db)):
+        deal = get_deal(s, deal_id)
+        deal.email_subject = email_subject.strip()[:200]
+        deal.email_body_1, deal.email_body_2, deal.email_body_3 = (b.strip() for b in (email_body_1, email_body_2, email_body_3))
+        s.commit()
+        return back(campaign_url(deal_id, "Emails saved."))
+
+    @app.post("/deals/{deal_id}/launch", dependencies=[Depends(signed_in)])
+    def launch(deal_id: int, s: Session = Depends(db)):
+        deal = get_deal(s, deal_id)
+        if not services.gmail(s):
+            return back(campaign_url(deal_id, "Connect the mailbox on the Connections page before launching."))
+        count, problems = engine.launch(s, deal)
+        mode = "live" if engine.is_live(s) else "TEST MODE: emails go to your own mailbox"
+        message = f"{count} firm(s) added to the campaign ({mode})." if count else "No firms were added."
+        return back(campaign_url(deal_id, " ".join([message] + problems[:8])))
+
+    @app.post("/deals/{deal_id}/campaign-state", dependencies=[Depends(signed_in)])
+    def campaign_state(deal_id: int, state: str = Form(...), s: Session = Depends(db)):
+        deal = get_deal(s, deal_id)
+        if state in ("live", "paused") and deal.campaign_state:
+            deal.campaign_state = state
+            s.commit()
+        return back(campaign_url(deal_id, "Campaign paused. Nothing sends until you resume." if state == "paused" else "Campaign resumed."))
+
+    @app.post("/deals/{deal_id}/escalation", dependencies=[Depends(signed_in)])
+    def toggle_escalation(deal_id: int, s: Session = Depends(db)):
+        deal = get_deal(s, deal_id)
+        deal.escalation_off = not deal.escalation_off
+        s.commit()
+        return back(campaign_url(deal_id))
+
+    @app.post("/deals/{deal_id}/enrollments/{eid}/{action}", dependencies=[Depends(signed_in)])
+    def enrollment_action(deal_id: int, eid: int, action: str, s: Session = Depends(db)):
+        e = s.get(Enrollment, eid)
+        if not e or e.deal_id != deal_id or action not in ("retry", "stop"):
+            raise HTTPException(404)
+        if action == "retry" and e.state == "stuck":
+            e.state, e.note, e.next_due = "active", "", now()
+        elif action == "stop" and e.state in ("active", "stuck"):
+            e.state, e.note = "stopped", "Stopped by hand"
+            s.commit()
+            engine.escalate(s, services, e.firm)
+        s.commit()
+        return back(campaign_url(deal_id))
+
+    @app.post("/deals/{deal_id}/run", dependencies=[Depends(signed_in)])
+    def run_now(deal_id: int, s: Session = Depends(db)):
+        get_deal(s, deal_id)
+        before = engine.sent_today(s, now())
+        engine.tick(factory, services)
+        s.expire_all()
+        sent = engine.sent_today(s, now()) - before
+        from .calendar_rules import in_window
+        note = "" if in_window(now()) else " Emails only send 9am to 5pm Eastern on business days."
+        return back(campaign_url(deal_id, f"Checked for replies and sent {sent} email(s).{note}"))
+
+    @app.get("/settings", response_class=HTMLResponse, dependencies=[Depends(signed_in)])
+    def settings(request: Request, s: Session = Depends(db)):
+        return page(request, "settings.html", message=request.query_params.get("m", ""), live=engine.is_live(s),
+                    signature=engine.get_setting(s, "signature"), mailbox=config.mailbox(), cap=config.daily_cap())
+
+    @app.post("/settings", dependencies=[Depends(signed_in)])
+    def save_settings(signature: str = Form(""), s: Session = Depends(db)):
+        engine.set_setting(s, "signature", signature.strip()[:2000])
+        return back("/settings?m=Signature+saved.")
+
+    @app.post("/settings/mode", dependencies=[Depends(signed_in)])
+    def set_mode(mode: str = Form(...), confirm: str = Form(""), s: Session = Depends(db)):
+        if mode == "live" and confirm.strip() != "SEND LIVE":
+            return back("/settings?m=" + quote("Type SEND LIVE exactly to switch to live sending."))
+        engine.set_setting(s, "live_sending", "1" if mode == "live" else "")
+        return back("/settings?m=" + quote("Live sending is ON. Emails now go to real recipients." if mode == "live"
+                                           else "Test mode is on. Emails go to your own mailbox."))
 
     @app.get("/deals/{deal_id}", response_class=HTMLResponse, dependencies=[Depends(signed_in)])
     def board(request: Request, deal_id: int, s: Session = Depends(db)):
@@ -373,6 +485,8 @@ def create_app(session_factory=None, attio_client=None, services: Services | Non
         firm = get_firm(s, deal_id, firm_id)
         firm.status, firm.status_source = status, "manual"
         s.commit()
+        if status not in ("queued", "in_sequence"):
+            engine.stop_firm(s, firm)  # an answer by phone or elsewhere ends the emails too
         record_outcome(s, services, firm)
         return back(request.query_params.get("to") == "report" and f"/deals/{deal_id}/report" or f"/deals/{deal_id}")
 
@@ -435,7 +549,8 @@ def create_app(session_factory=None, attio_client=None, services: Services | Non
     @app.get("/activity", response_class=HTMLResponse, dependencies=[Depends(signed_in)])
     def activity(request: Request, s: Session = Depends(db)):
         writes = s.scalars(select(AttioWrite).order_by(AttioWrite.at.desc()).limit(300)).all()
-        return page(request, "activity.html", writes=writes)
+        notices = s.scalars(select(Notice).order_by(Notice.at.desc()).limit(200)).all()
+        return page(request, "activity.html", writes=writes, notices=notices)
 
     @app.get("/connections", response_class=HTMLResponse, dependencies=[Depends(signed_in)])
     def connections(request: Request, s: Session = Depends(db)):
@@ -444,6 +559,7 @@ def create_app(session_factory=None, attio_client=None, services: Services | Non
                     google_ready=bool(config.google_client_id() and config.google_client_secret()),
                     google_connected=bool(token and token.value), attio=bool(config.attio_api_key()),
                     anthropic=bool(config.anthropic_api_key()), granola=bool(config.granola_api_key()),
+                    apollo=bool(config.apollo_api_key()),
                     callback=str(request.url_for("google_callback")))
 
     @app.get("/google/connect", dependencies=[Depends(signed_in)])

@@ -93,7 +93,17 @@ class Deal(Base):
     ranked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     rank_state: Mapped[str | None] = mapped_column(String, nullable=True)  # running | error | None
     rank_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # The campaign: one subject and three emails, sent in a single thread per contact.
+    email_subject: Mapped[str | None] = mapped_column(String, nullable=True)
+    email_body_1: Mapped[str | None] = mapped_column(Text, nullable=True)
+    email_body_2: Mapped[str | None] = mapped_column(Text, nullable=True)
+    email_body_3: Mapped[str | None] = mapped_column(Text, nullable=True)
+    campaign_state: Mapped[str | None] = mapped_column(String, nullable=True)  # live | paused | None
+    escalation_off: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    launched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    archived: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     firms: Mapped[list["DealFirm"]] = relationship(back_populates="deal", cascade="all, delete-orphan")
+    enrollments: Mapped[list["Enrollment"]] = relationship(back_populates="deal", cascade="all, delete-orphan")
     documents: Mapped[list["Document"]] = relationship(back_populates="deal", cascade="all, delete-orphan")
     threads: Mapped[list["SponsorThread"]] = relationship(cascade="all, delete-orphan")
     rankings: Mapped[list["Ranking"]] = relationship(cascade="all, delete-orphan")
@@ -121,6 +131,8 @@ class DealFirm(Base):
     deal: Mapped[Deal] = relationship(back_populates="firms")
     company: Mapped[Company] = relationship()
     contact: Mapped[Person | None] = relationship()
+    enrollments: Mapped[list["Enrollment"]] = relationship(back_populates="firm", cascade="all, delete-orphan",
+                                                           order_by="Enrollment.position")
 
 
 class SyncLog(Base):
@@ -188,6 +200,67 @@ class AttioWrite(Base):
     key: Mapped[str] = mapped_column(String, default="", index=True)  # stops the same outcome being written twice
     error: Mapped[str] = mapped_column(String, default="")
     notified: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class Enrollment(Base):
+    """One person at one firm receiving a deal's three emails. A firm has up to four, one at a time."""
+
+    __tablename__ = "enrollments"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    deal_id: Mapped[int] = mapped_column(ForeignKey("deals.id"), index=True)
+    firm_id: Mapped[int] = mapped_column(ForeignKey("deal_firms.id"), index=True)
+    person_id: Mapped[str | None] = mapped_column(String, nullable=True)
+    name: Mapped[str] = mapped_column(String, default="")
+    first_name: Mapped[str] = mapped_column(String, default="")
+    email: Mapped[str] = mapped_column(String, default="")
+    source: Mapped[str] = mapped_column(String, default="main")  # main | attio | apollo | referral
+    position: Mapped[int] = mapped_column(Integer, default=1)  # 1 = main contact, 2-4 = escalations
+    # active: emails still going or waiting out the last one. Ends as replied, bounced, exhausted
+    # (three emails, no reply), stopped (firm answered or was blocked) or stuck (needs a look).
+    state: Mapped[str] = mapped_column(String, default="active", index=True)
+    step_sent: Mapped[int] = mapped_column(Integer, default=0)
+    next_due: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    thread_id: Mapped[str | None] = mapped_column(String, nullable=True)
+    rfc_id: Mapped[str | None] = mapped_column(String, nullable=True)  # Message-ID of email 1, for threading
+    seen_key: Mapped[str | None] = mapped_column(String, nullable=True)  # last reply already handled
+    claimed: Mapped[bool] = mapped_column(Boolean, default=False)  # set just before a send, cleared after
+    note: Mapped[str] = mapped_column(String, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    last_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    deal: Mapped[Deal] = relationship(back_populates="enrollments")
+    firm: Mapped[DealFirm] = relationship(back_populates="enrollments")
+
+
+class Sent(Base):
+    """Every email the app has sent. Kept even if a deal is archived, for opt-outs and compliance."""
+
+    __tablename__ = "sent"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
+    deal_id: Mapped[int] = mapped_column(Integer, index=True)
+    enrollment_id: Mapped[int] = mapped_column(Integer)
+    step: Mapped[int] = mapped_column(Integer)
+    intended_for: Mapped[str] = mapped_column(String)
+    delivered_to: Mapped[str] = mapped_column(String)  # differs from intended_for in test mode
+    test: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class OptOut(Base):
+    """Addresses that asked not to be contacted. Checked before every send, whatever Attio says."""
+
+    __tablename__ = "opt_outs"
+    email: Mapped[str] = mapped_column(String, primary_key=True)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class Notice(Base):
+    """Things Henry is told about: replies, bounces, cap hits. Emailed and listed on the Activity page."""
+
+    __tablename__ = "notices"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    subject: Mapped[str] = mapped_column(String, default="")
+    body: Mapped[str] = mapped_column(Text, default="")
 
 
 TIERS = [("strong", "Strong"), ("possible", "Possible"), ("unlikely", "Unlikely"), ("unranked", "Not ranked")]

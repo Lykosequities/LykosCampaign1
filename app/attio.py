@@ -40,6 +40,13 @@ class AttioClient:
         r.raise_for_status()
         return r.json().get("data", {})
 
+    def assert_person(self, values: dict) -> str:
+        """Create a person, or update the one already holding that email. Returns the record id."""
+        r = self._http.put("/objects/people/records", params={"matching_attribute": "email_addresses"},
+                           json={"data": {"values": values}})
+        r.raise_for_status()
+        return r.json()["data"]["id"]["record_id"]
+
     def update_record(self, object_slug: str, record_id: str, values: dict) -> None:
         r = self._http.patch(f"/objects/{object_slug}/records/{record_id}", json={"data": {"values": values}})
         r.raise_for_status()

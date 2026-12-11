@@ -1,0 +1,44 @@
+{% extends "base.html" %}{% block body %}
+<h1>{{ deal.name }}</h1><p class="sub">Three emails per contact, in one thread, two business days apart.</p>
+{% set step = "campaign" %}{% include "_steps.html" %}
+{% if message %}<p class="notice">{{ message }}</p>{% endif %}
+{% if live %}<p class="error"><strong>Live sending is ON.</strong> Emails go to the real recipients. Change this in <a href="/settings">Settings</a>.</p>
+{% else %}<p class="notice"><strong>Test mode.</strong> Every email goes to {{ mailbox }} with the real recipient named in the subject. Nobody else receives anything. Switch to live in <a href="/settings">Settings</a>.</p>{% endif %}
+
+<div class="card row" style="justify-content:space-between">
+<div>{% if not deal.campaign_state %}<strong>Not launched.</strong>{% elif deal.campaign_state == "paused" %}<span class="tag warn">Paused</span>{% else %}<span class="tag ok">Running</span>{% endif %}
+<span class="muted">{{ ready }} firm(s) ready to add{% if waiting %}, {{ waiting }} missing a contact{% endif %}. {{ sent_today }} of {{ cap }} emails sent today.</span>
+<div class="muted">Escalation is {{ "off for this campaign" if deal.escalation_off else "on" }}.</div></div>
+<div>
+<form method="post" action="/deals/{{ deal.id }}/escalation" style="display:inline"><button class="quiet">{{ "Turn escalation on" if deal.escalation_off else "Turn escalation off" }}</button></form>
+{% if deal.campaign_state %}<form method="post" action="/deals/{{ deal.id }}/run" style="display:inline"><button class="quiet">Check and send now</button></form>
+<form method="post" action="/deals/{{ deal.id }}/campaign-state" style="display:inline"><input type="hidden" name="state" value="{{ 'live' if deal.campaign_state == 'paused' else 'paused' }}"><button class="quiet">{{ "Resume" if deal.campaign_state == "paused" else "Pause" }}</button></form>{% endif %}
+<form method="post" action="/deals/{{ deal.id }}/launch" style="display:inline"><button {{ "disabled" if not ready or not preview or not has_mail }}>{{ "Add " ~ ready ~ " new firm(s)" if deal.campaign_state else "Launch campaign" }}</button></form></div></div>
+{% if not has_mail %}<p class="muted">Launching needs the mailbox connected. See <a href="/connections">Connections</a>.</p>{% endif %}
+
+<h2>The emails</h2>
+<form class="card" method="post" action="/deals/{{ deal.id }}/campaign">
+<p class="muted" style="margin-top:0">Use <code>{first_name}</code>, <code>{firm}</code> and <code>{deal}</code> where you want them filled in. Your signature from <a href="/settings">Settings</a> is added to each email{% if not signature %} <span class="tag warn">no signature saved yet</span>{% endif %}. Changes apply to emails not yet sent.</p>
+<label for="email_subject">Subject (follow-ups reply in the same thread)</label><input id="email_subject" type="text" name="email_subject" style="width:100%" value="{{ deal.email_subject or '' }}">
+{% for n, when in [(1, "Email 1, day 0"), (2, "Email 2, two business days later"), (3, "Email 3, two business days after that")] %}
+<div style="margin-top:12px"><label for="email_body_{{ n }}">{{ when }}</label><textarea id="email_body_{{ n }}" name="email_body_{{ n }}" style="min-height:150px">{{ deal["email_body_" ~ n] or "" }}</textarea></div>{% endfor %}
+<p style="margin-bottom:0"><button>Save emails</button></p></form>
+
+{% if preview %}<h2>Preview for {{ sample.name }}</h2>
+{% for subject, body in preview %}<div class="card" style="margin-bottom:8px"><div class="muted">Subject: {{ subject }}</div><div style="white-space:pre-wrap;margin-top:8px">{{ body }}</div></div>{% endfor %}{% endif %}
+
+{% if rows %}<h2>Who is where</h2>
+<div class="tablewrap"><table><tr><th>Company</th><th>Contact</th><th>Found via</th><th>Emails sent</th><th>State</th><th>Next</th><th></th></tr>
+{% for e in rows %}<tr><td><strong>{{ e.firm.company.name }}</strong></td><td>{{ e.name }}<div class="muted">{{ e.email }}</div></td>
+<td>{{ {"main":"Main contact","attio":"Attio","apollo":"Apollo","referral":"Referral"}[e.source] }}</td><td>{{ e.step_sent }} of 3</td>
+<td><span class="tag {{ {"active":"ok","replied":"ok","stuck":"bad","bounced":"bad"}.get(e.state, "warn") }}">{{ {"active":"Active","replied":"Replied","bounced":"Bounced","exhausted":"No reply","stopped":"Stopped","stuck":"Needs checking"}[e.state] }}</span>{% if e.note %}<div class="muted" style="font-size:12px">{{ e.note }}</div>{% endif %}</td>
+<td>{% if e.state == "active" and e.next_due %}{{ "Email " ~ (e.step_sent + 1) if e.step_sent < 3 else "Escalate if no reply" }}<div class="muted" style="font-size:12px">from {{ e.next_due.strftime("%b %d %H:%M") }} UTC</div>{% endif %}</td>
+<td>{% if e.state == "stuck" %}<form method="post" action="/deals/{{ deal.id }}/enrollments/{{ e.id }}/retry" style="display:inline"><button class="quiet small">Retry</button></form>{% endif %}
+{% if e.state in ("active", "stuck") %}<form method="post" action="/deals/{{ deal.id }}/enrollments/{{ e.id }}/stop" style="display:inline"><button class="quiet small">Stop</button></form>{% endif %}</td></tr>{% endfor %}
+</table></div>{% endif %}
+
+{% if calls %}<h2>Call list</h2><p class="sub">Firms where nobody replied. A call settles what another email won't.</p>
+<div class="tablewrap"><table><tr><th>Company</th><th>People emailed</th></tr>
+{% for f in calls %}<tr><td><strong>{{ f.company.name }}</strong></td><td>{% for e in f.enrollments %}<div>{{ e.name }} <span class="muted">{{ e.email }}{% if people.get(e.person_id) and people[e.person_id].phones %} · {{ people[e.person_id].phones|join(", ") }}{% else %} · no phone on file{% endif %}</span></div>{% endfor %}</td></tr>{% endfor %}
+</table></div>{% endif %}
+{% endblock %}

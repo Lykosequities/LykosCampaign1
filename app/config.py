@@ -46,3 +46,12 @@ def google_client_secret() -> str:
 def mailbox() -> str:
     """The only mailbox the app may connect to."""
     return os.environ.get("MAILBOX", "henry@lykosequities.com").lower()
+
+
+def apollo_api_key() -> str:
+    return os.environ.get("APOLLO_API_KEY", "")
+
+
+def daily_cap() -> int:
+    """Most emails the app will send in one day."""
+    return int(os.environ.get("DAILY_CAP", "50"))

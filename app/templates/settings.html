@@ -1,0 +1,15 @@
+{% extends "base.html" %}{% block body %}
+<h1>Settings</h1><p class="sub">Applies to every campaign.</p>
+{% if message %}<p class="notice">{{ message }}</p>{% endif %}
+<h2>Sending mode</h2>
+<div class="card">{% if live %}<p style="margin-top:0"><span class="tag bad">Live</span> Emails go to the real recipients.</p>
+<form method="post" action="/settings/mode"><input type="hidden" name="mode" value="test"><button class="quiet">Switch back to test mode</button></form>
+{% else %}<p style="margin-top:0"><span class="tag ok">Test mode</span> Every email goes to {{ mailbox }} instead of the recipient. Use this to see exactly what a campaign will send and when.</p>
+<form class="row" method="post" action="/settings/mode"><input type="hidden" name="mode" value="live">
+<div><label for="confirm">To send to real recipients, type SEND LIVE</label><input id="confirm" type="text" name="confirm" autocomplete="off"></div>
+<button class="quiet" style="border-color:var(--bad);color:var(--bad)">Switch to live sending</button></form>{% endif %}
+<p class="muted" style="margin-bottom:0">Emails send 9am to 5pm Eastern on business days, at most {{ cap }} a day.</p></div>
+<h2>Signature</h2>
+<form class="card" method="post" action="/settings"><label for="signature">Added to the end of every campaign email, as plain text</label>
+<textarea id="signature" name="signature" style="min-height:120px">{{ signature }}</textarea><p style="margin-bottom:0"><button>Save signature</button></p></form>
+{% endblock %}

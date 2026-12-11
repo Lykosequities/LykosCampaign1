@@ -19,7 +19,14 @@ Email campaign app for Lykos Equities deals. Attio holds companies and people; d
 - Outcomes are appended to each company's Deal History in Attio; opt-out replies tick Do Not Contact on the person. Every write is logged on the Activity page and emailed once a day.
 - Deals can be deleted.
 
-Not built yet: sending, follow-ups, escalation through Apollo and call lists.
+## Added in stage 3
+
+- Campaign page per deal: a subject and three emails with `{first_name}`, `{firm}` and `{deal}` merge fields, a preview, launch, pause and a per-campaign escalation switch.
+- Sending from the connected mailbox, 9am to 5pm Eastern on business days, at most `DAILY_CAP` a day, spread through the day. Follow-ups reply in the same thread two business days apart.
+- **Test mode is the default**: every email goes to the app's own mailbox with the real recipient named in the subject. Live sending is switched on in Settings by typing a confirmation.
+- Replies and bounces are read every ten minutes. Any reply stops the firm; a bounce or three unanswered emails escalates to the next deal-level contact (Attio first, then Apollo), up to four people per firm, then the firm goes on the call list.
+- Out-of-office replies pause the sequence; referrals move it to the named colleague; opt-outs are remembered and block every later send.
+- Deals that have sent email are archived instead of deleted. Attio is synced hourly.
 
 ## Settings
 
@@ -35,6 +42,8 @@ Set these as variables on the Railway service (see `.env.example`):
 | `ANTHROPIC_MODEL` | Optional. Defaults to `claude-sonnet-5-5` |
 | `GRANOLA_API_KEY` | Granola API key with access to your notes |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google sign-in for the mailbox (see the Connections page for the redirect address) |
+| `APOLLO_API_KEY` | Apollo API key, for finding the next contact when escalating |
+| `DAILY_CAP` | Optional. Most emails sent per day. Defaults to 50 |
 | `MAILBOX` | Optional. Defaults to `henry@lykosequities.com`; the only mailbox that can be connected |
 
 ## Run locally

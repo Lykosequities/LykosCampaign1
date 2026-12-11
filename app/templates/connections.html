@@ -5,7 +5,8 @@
 <tr><td>Attio</td><td>Companies and people; Deal History and Do Not Contact updates</td><td>{% if attio %}<span class="tag ok">Key set</span>{% else %}<span class="tag bad">Add ATTIO_API_KEY</span>{% endif %}</td><td></td></tr>
 <tr><td>Claude</td><td>Reading deals, ranking companies, sorting replies</td><td>{% if anthropic %}<span class="tag ok">Key set</span>{% else %}<span class="tag bad">Add ANTHROPIC_API_KEY</span>{% endif %}</td><td></td></tr>
 <tr><td>Granola</td><td>The meeting note linked to a deal</td><td>{% if granola %}<span class="tag ok">Key set</span>{% else %}<span class="tag bad">Add GRANOLA_API_KEY</span>{% endif %}</td><td></td></tr>
-<tr><td>Mailbox ({{ mailbox }})</td><td>Sponsor emails, replies from firms, the daily Attio notice</td>
+<tr><td>Apollo</td><td>Finding the next contact at a firm when escalating</td><td>{% if apollo %}<span class="tag ok">Key set</span>{% else %}<span class="tag warn">Add APOLLO_API_KEY (escalation uses Attio contacts only until then)</span>{% endif %}</td><td></td></tr>
+<tr><td>Mailbox ({{ mailbox }})</td><td>Sending campaigns, sponsor emails, replies from firms, notices to you</td>
 <td>{% if google_connected %}<span class="tag ok">Connected</span>{% elif google_ready %}<span class="tag warn">Not connected</span>{% else %}<span class="tag bad">Add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET</span>{% endif %}</td>
 <td>{% if google_connected %}<form method="post" action="/google/disconnect"><button class="quiet small">Disconnect</button></form>{% elif google_ready %}<a class="btn small" href="/google/connect">Connect mailbox</a>{% endif %}</td></tr>
 </table></div>

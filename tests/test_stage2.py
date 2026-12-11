@@ -26,7 +26,18 @@ def xlsx_bytes():
     return buf.getvalue()
 
 
+_DOCX = None
+
+
 def docx_bytes():
+    """Built once: a .docx is a zip with timestamps, so two builds are not byte-identical."""
+    global _DOCX
+    if _DOCX is None:
+        _DOCX = _build_docx()
+    return _DOCX
+
+
+def _build_docx():
     from docx import Document as Doc
     d = Doc()
     d.add_paragraph("Metairie Tower Residences offering memorandum. " * 20)

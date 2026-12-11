@@ -3,7 +3,7 @@
 {% set step = "review" %}{% include "_steps.html" %}
 {% if not rows %}<div class="card muted">No companies on this deal yet. <a href="/deals/{{ deal.id }}/select">Pick companies</a>.</div>{% else %}
 <div class="card row" style="justify-content:space-between;margin-bottom:16px"><span><strong>{{ ready }}</strong> of {{ rows|length }} firms are ready with no flags.</span>
-<button disabled title="Sending is added in the next build stage">Launch campaign</button></div>
+<a class="btn" href="/deals/{{ deal.id }}/campaign">Next: write and launch the campaign</a></div>
 <div class="tablewrap"><table><tr><th>Company</th><th>First email goes to</th><th>Flags</th><th>Escalation</th><th></th></tr>
 {% for r in rows %}{% set f = r.firm %}<tr>
 <td><strong>{{ f.company.name }}</strong>{% for i in r.issues %}<div><span class="tag warn">{{ i }}</span></div>{% endfor %}</td>

@@ -1,17 +1,25 @@
-"""Hourly background work: pull new notes and emails, sort replies, send the daily Attio notice."""
+"""Background work. Every ten minutes: read replies and send what is due. Every hour: sync Attio, pull
+new notes and sponsor emails, look for replies outside the campaign threads, send the daily Attio notice."""
 import threading
 import time
 
 from sqlalchemy import select
 
+from . import attio, engine
 from .feedback import send_digest, sort_replies
 from .models import Deal
 from .ranking import refresh_sources
 
 
-def run_once(factory, services) -> None:
+def run_hourly(factory, services) -> None:
     with factory() as s:
-        for deal_id in s.scalars(select(Deal.id)).all():
+        try:
+            client = services.attio()
+            if client:
+                attio.sync(s, client)  # picks up new contacts and Do Not Contact ticks
+        except Exception:
+            s.rollback()
+        for deal_id in s.scalars(select(Deal.id).where(Deal.archived.isnot(True))).all():
             try:
                 deal = s.get(Deal, deal_id)
                 if deal.rank_state != "running":
@@ -25,14 +33,21 @@ def run_once(factory, services) -> None:
             s.rollback()
 
 
-def start(factory, services, every_seconds: int = 3600) -> None:
+run_once = run_hourly  # earlier name
+
+
+def start(factory, services, tick_seconds: int = 600) -> None:
     def loop():
         time.sleep(60)
+        n = 0
         while True:
             try:
-                run_once(factory, services)
+                engine.tick(factory, services)
+                if n % 6 == 0:
+                    run_hourly(factory, services)
             except Exception:
                 pass
-            time.sleep(every_seconds)
+            n += 1
+            time.sleep(tick_seconds)
 
     threading.Thread(target=loop, daemon=True).start()
